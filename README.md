@@ -11,7 +11,7 @@ Ultra-lightweight native **Rust + Win32 + Direct2D + DirectComposition** visual 
 - **Ultra-Lightweight Native Binary:** Single standalone statically-linked `.exe` (**~3.5 MB**, zero Electron/WebView2/Python/GTK/VCRUNTIME overhead), `0%` idle CPU, and `~0` idle GPU memory (swapchains and GPU textures are explicitly released upon dismissal).
 - **Skewed Parallelogram Carousel:** Borderless per-pixel transparent overlay centered on the active monitor displaying 7 slanted cards (`15°` default) with **100% upright aspect-fill images** (geometric `ID2D1PathGeometry` clipping — never distorted/skewed pixels), enlarged active center card with soft rounded shadow, and smooth damped spring scrolling.
 - **Floating Pill Bar (Search + Color Filter):** Real-time filename & subfolder tag search (`/` or `Ctrl+F`) combined with 10 dominant-color swatches (`All`, `Red`, `Orange`, `Yellow`, `Green`, `Cyan`, `Blue`, `Purple`, `Pink`, `Monochrome`).
-- **Hyprland-Style Custom Transitions (Windows 11 24H2/26H2 Safe):** GPU-accelerated **Circle Wipe** (feathered radial reveal from cursor/center/random), `Fade`, `WipeLeft`, `WipeRight`, or `None` rendered on an `HWND_BOTTOM` DirectComposition layer (stays strictly behind open apps and Taskbar) with pixel-parity atomic handoff to Windows COM `IDesktopWallpaper` — **zero `WorkerW` (`0x052C`) hacks**.
+- **Hyprland-Style Custom Transitions (Windows 11 24H2/26H2 & `Win+D` Safe):** GPU-accelerated **Circle Wipe** (feathered radial reveal from cursor/center/random), `Fade`, `WipeLeft`, `WipeRight`, or `None` with smart desktop-aware Z-order (`transition_layer = "auto"` stays above raised `Progman` during `Win+D` Show Desktop while staying strictly below Taskbar/custom docks) and pixel-parity atomic handoff to Windows COM `IDesktopWallpaper` — **zero `WorkerW` (`0x052C`) hacks**.
 - **Anti-Cheat Safe Shortcuts:** Uses official Win32 `RegisterHotKey` with `MOD_NOREPEAT` (**zero `WH_KEYBOARD_LL` hooks**) plus a toggleable **Fullscreen Game Guard** (`SHQueryUserNotificationState`).
 - **Smart Library & `_Inbox` Auto-Ingest:** Recursive multi-folder library (default `D:\Wallpapers`, subfolder names become automatic tags) + dedicated `D:\Wallpapers\_Inbox` watcher that debounces downloads, validates min resolution, deduplicates via `blake3`, converts `.webp`/`.jfif`/`.bmp` into Windows-safe `.jpg`/`.png` atomically, and preserves valid `.jpg`/`.png` byte-for-byte.
 
@@ -68,6 +68,7 @@ show_counter = true
 [wallpaper]
 position = "fill"             # "fill" | "fit" | "stretch" | "center" | "span"
 transition = "circle_wipe"    # "circle_wipe" | "fade" | "wipe_left" | "wipe_right" | "none"
+transition_layer = "auto"     # "auto" | "topmost" | "behind_windows"
 transition_ms = 520
 transition_origin = "cursor"  # "cursor" | "center" | "random"
 feather_px = 48.0
