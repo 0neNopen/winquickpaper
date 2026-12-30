@@ -4,9 +4,8 @@ use crate::{
     model::{FilterState, WallpaperEntry},
     win32::Monitor,
 };
-use anyhow::{ensure, Result};
-use image::{Rgb, RgbImage, Rgba, RgbaImage};
-use windows::{core::Interface, Win32::Graphics::Direct2D::*};
+use anyhow::Result;
+use image::{Rgb, RgbImage};
 
 pub(super) fn check(g: &Gpu, m: Monitor) -> Result<()> {
     let mut cache = carousel::Cache::default();
@@ -42,7 +41,7 @@ pub(super) fn check(g: &Gpu, m: Monitor) -> Result<()> {
         cache.draw(gpu, &cards, &entries, m.scale)?;
         Pill::new(m, true).draw(gpu, &FilterState::default(), false, false, 7, 7)
     })?;
-    let image = read(g)?;
+    let image = g.read_rgba()?;
     if let Some(path) = std::env::var_os("WQP_TEST_FRAME") {
         image.save(path)?;
     }
@@ -80,40 +79,13 @@ fn circle_wipe_after_initial_present() -> Result<()> {
     let paint = |t| gpu.render(|g| super::transition::paint(g, &bitmap, &c, (160., 100.), t, 1.));
 
     paint(0.)?;
-    assert_eq!(read(&gpu)?.get_pixel(160, 100)[3], 0);
+    assert_eq!(gpu.read_rgba()?.get_pixel(160, 100)[3], 0);
     gpu.present(0)?;
 
     paint(0.45)?;
-    let image = read(&gpu)?;
+    let image = gpu.read_rgba()?;
     assert_eq!(image.get_pixel(160, 100)[3], 255);
     assert_eq!(image.get_pixel(0, 0)[3], 0);
     assert!((1..255).contains(&image.get_pixel(240, 100)[3]));
     gpu.present(1)
-}
-
-fn read(g: &Gpu) -> Result<RgbaImage> {
-    // SAFETY: CPU-readable staging copy is mapped read-only. Pixel offsets use the returned row
-    // pitch, and the mapped pointer is never retained past Unmap. Size is fixed by the test.
-    unsafe {
-        let src: ID2D1Bitmap1 = g.dc.GetTarget()?.cast()?;
-        let size = src.GetPixelSize();
-        let props = super::dcomp::properties(
-            D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-        );
-        let copy = g.dc.CreateBitmap(size, None, 0, &props)?;
-        copy.CopyFromBitmap(None, &src, None)?;
-        let mapped = copy.Map(D2D1_MAP_OPTIONS_READ)?;
-        ensure!(
-            !mapped.bits.is_null() && mapped.pitch >= size.width * 4,
-            "Invalid mapped image"
-        );
-        let image = RgbaImage::from_fn(size.width, size.height, |x, y| {
-            let p = mapped.bits.add((y * mapped.pitch + x * 4) as usize);
-            let a = *p.add(3);
-            let channel = |n: u8| ((n as u32 * 255) / a.max(1) as u32).min(255) as u8;
-            Rgba([channel(*p.add(2)), channel(*p.add(1)), channel(*p), a])
-        });
-        copy.Unmap()?;
-        Ok(image)
-    }
 }

@@ -196,7 +196,8 @@ fn gradient(
         }
     }
 }
-pub(super) fn paint(
+/// Paint one transition frame on the active target. The caller supplies eased progress.
+pub fn paint(
     g: &Gpu,
     bitmap: &ID2D1Bitmap1,
     c: &Wallpaper,

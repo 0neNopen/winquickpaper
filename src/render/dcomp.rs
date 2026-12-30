@@ -19,10 +19,13 @@ pub struct Gpu {
     pub dc: ID2D1DeviceContext,
     pub factory: ID2D1Factory1,
     pub text: IDWriteFactory,
+    output: Option<Presentation>,
+    trim: Option<IDXGIDevice3>,
+}
+struct Presentation {
     target: IDCompositionTarget,
     composition: IDCompositionDesktopDevice,
     chain: IDXGISwapChain1,
-    trim: Option<IDXGIDevice3>,
 }
 pub(super) fn properties(bitmap_options: D2D1_BITMAP_OPTIONS) -> D2D1_BITMAP_PROPERTIES1 {
     D2D1_BITMAP_PROPERTIES1 {
@@ -55,6 +58,34 @@ fn device(kind: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
     device.ok_or_else(|| anyhow!("D3D11 device missing"))
 }
 impl Gpu {
+    pub(super) fn device_context() -> Result<(Self, ID3D11Device)> {
+        let d3d = device(D3D_DRIVER_TYPE_HARDWARE).or_else(|e| {
+            crate::log::record(format!("Using WARP: {e}"));
+            device(D3D_DRIVER_TYPE_WARP)
+        })?;
+        let dxgi: IDXGIDevice = d3d.cast()?;
+        // SAFETY: the context is created and used on the device's owning thread.
+        unsafe {
+            let factory: ID2D1Factory1 =
+                D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let dc = factory
+                .CreateDevice(&dxgi)?
+                .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+            dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            let text = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            Ok((
+                Self {
+                    dc,
+                    factory,
+                    text,
+                    output: None,
+                    trim: dxgi.cast().ok(),
+                },
+                d3d,
+            ))
+        }
+    }
+
     pub(super) fn create(window: &OwnedHwnd, m: Monitor, kind: SurfaceKind) -> Result<Self> {
         // Retain a full-monitor hit target, but allocate pixels only for the visible strip.
         let h = m.height as f32;
@@ -66,20 +97,14 @@ impl Gpu {
                 ((h * 0.7006 + 38. * m.scale).ceil() as u32).min(m.height),
             )
         };
-        let d3d = device(D3D_DRIVER_TYPE_HARDWARE).or_else(|e| {
-            crate::log::record(format!("Using WARP: {e}"));
-            device(D3D_DRIVER_TYPE_WARP)
-        })?;
+        let (mut gpu, d3d) = Self::device_context()?;
+        let dc = &gpu.dc;
         let dxgi: IDXGIDevice = d3d.cast()?;
         // SAFETY: all interfaces use the same adapter and UI thread. Descriptors and HWND remain live
         // through binding; the committed target holds the visual and the context holds its bitmap.
         unsafe {
             let parent: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
-            let factory: ID2D1Factory1 =
-                D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-            let d2d = factory.CreateDevice(&dxgi)?;
-            let dc = d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
-            let text = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            let d2d = dc.GetDevice()?;
             let composition: IDCompositionDesktopDevice = DCompositionCreateDevice2(&d2d)?;
             let desc = DXGI_SWAP_CHAIN_DESC1 {
                 Width: m.width,
@@ -108,16 +133,12 @@ impl Gpu {
             let bitmap = dc.CreateBitmapFromDxgiSurface(&surface, Some(&props))?;
             dc.SetTarget(&bitmap);
             dc.SetTransform(&windows_numerics::Matrix3x2::translation(0., -(top as f32)));
-            dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            Ok(Self {
-                dc,
-                factory,
-                text,
+            gpu.output = Some(Presentation {
                 target,
                 composition,
                 chain,
-                trim: dxgi.cast().ok(),
-            })
+            });
+            Ok(gpu)
         }
     }
     fn release_caches(&self) {
@@ -164,9 +185,13 @@ impl Gpu {
         }
     }
     pub(super) fn present(&self, sync: u32) -> Result<()> {
+        let output = self
+            .output
+            .as_ref()
+            .ok_or_else(|| anyhow!("Missing swap chain"))?;
         // SAFETY: the owning thread has completed EndDraw on this swap chain's target.
         unsafe {
-            self.chain.Present(sync, DXGI_PRESENT(0)).ok()?;
+            output.chain.Present(sync, DXGI_PRESENT(0)).ok()?;
         }
         Ok(())
     }
@@ -177,8 +202,10 @@ impl Drop for Gpu {
         unsafe {
             self.dc.SetTarget(None);
             self.release_caches();
-            let _ = self.target.SetRoot(None);
-            let _ = self.composition.Commit();
+            if let Some(output) = &self.output {
+                let _ = output.target.SetRoot(None);
+                let _ = output.composition.Commit();
+            }
         }
     }
 }

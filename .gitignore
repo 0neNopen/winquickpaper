@@ -17,3 +17,7 @@ Desktop.ini
 .DS_Store
 .vscode/
 .idea/
+
+# Local engineering notes and offscreen demo scratch space
+/.ai/
+/target/demo_sandbox/

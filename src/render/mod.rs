@@ -81,5 +81,6 @@ fn layer(
     drop(ManuallyDrop::into_inner(params.opacityBrush));
 }
 pub mod fit;
+mod offscreen;
 #[cfg(test)]
 mod readback;
