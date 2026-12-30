@@ -1,4 +1,4 @@
-use crate::win32::{Monitor, OwnedHwnd};
+use crate::win32::{window::SurfaceKind, Monitor, OwnedHwnd};
 use anyhow::{anyhow, ensure, Result};
 use windows::{
     core::Interface,
@@ -55,10 +55,10 @@ fn device(kind: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
     device.ok_or_else(|| anyhow!("D3D11 device missing"))
 }
 impl Gpu {
-    fn create(window: &OwnedHwnd, m: Monitor, behind: bool) -> Result<Self> {
+    pub(super) fn create(window: &OwnedHwnd, m: Monitor, kind: SurfaceKind) -> Result<Self> {
         // Retain a full-monitor hit target, but allocate pixels only for the visible strip.
         let h = m.height as f32;
-        let (top, bottom) = if behind {
+        let (top, bottom) = if matches!(kind, SurfaceKind::Transition(_)) {
             (0, m.height)
         } else {
             (
@@ -150,13 +150,22 @@ impl Gpu {
         }
     }
     fn draw(&self, sync: u32, paint: impl FnOnce(&Self) -> Result<()>) -> Result<()> {
+        self.render(paint)?;
+        self.present(sync)
+    }
+    pub(super) fn render(&self, paint: impl FnOnce(&Self) -> Result<()>) -> Result<()> {
         // SAFETY: the target is bound on this thread. EndDraw balances BeginDraw even on paint error.
         unsafe {
             self.dc.BeginDraw();
             self.dc.Clear(Some(&D2D1_COLOR_F::default()));
             let result = paint(self);
             self.dc.EndDraw(None, None)?;
-            result?;
+            result
+        }
+    }
+    pub(super) fn present(&self, sync: u32) -> Result<()> {
+        // SAFETY: the owning thread has completed EndDraw on this swap chain's target.
+        unsafe {
             self.chain.Present(sync, DXGI_PRESENT(0)).ok()?;
         }
         Ok(())
@@ -188,18 +197,18 @@ pub struct Surface {
     gpu: Option<Gpu>,
     pub window: OwnedHwnd,
     pub monitor: Monitor,
-    behind: bool,
+    kind: SurfaceKind,
     shown: bool,
 }
 impl Surface {
-    pub fn new(monitor: Monitor, behind: bool) -> Result<Self> {
-        let window = OwnedHwnd::surface(monitor, behind)?;
-        let gpu = Some(Gpu::create(&window, monitor, behind)?);
+    pub fn new(monitor: Monitor, kind: SurfaceKind) -> Result<Self> {
+        let window = OwnedHwnd::surface(monitor, kind)?;
+        let gpu = Some(Gpu::create(&window, monitor, kind)?);
         Ok(Self {
             gpu,
             window,
             monitor,
-            behind,
+            kind,
             shown: false,
         })
     }
@@ -220,12 +229,12 @@ impl Surface {
             }
             crate::log::record(format!("Recreating graphics device: {e}"));
             self.gpu = None;
-            let gpu = Gpu::create(&self.window, self.monitor, self.behind)?;
+            let gpu = Gpu::create(&self.window, self.monitor, self.kind)?;
             gpu.draw(sync, |g| paint(g, true))?;
             self.gpu = Some(gpu);
         }
         if !self.shown {
-            self.window.show(self.monitor, self.behind)?;
+            self.window.show(self.monitor, self.kind)?;
             self.shown = true;
         }
         Ok(())
@@ -243,9 +252,13 @@ mod tests {
         let mut m = win32::active_monitor()?;
         m.width = 64;
         m.height = 64;
-        for behind in [false, true] {
-            let window = OwnedHwnd::surface(m, behind)?;
-            let gpu = Gpu::create(&window, m, behind)?;
+        for kind in [
+            SurfaceKind::Picker,
+            SurfaceKind::Transition(win32::Placement::AboveDesktop),
+            SurfaceKind::Transition(win32::Placement::TopmostBelowShell),
+        ] {
+            let window = OwnedHwnd::surface(m, kind)?;
+            let gpu = Gpu::create(&window, m, kind)?;
             gpu.draw(0, |g| {
                 use crate::{
                     model::*,
@@ -282,8 +295,8 @@ mod tests {
         m.width = 1920;
         m.height = 1200;
         m.scale = 1.25;
-        let window = OwnedHwnd::surface(m, false)?;
-        let gpu = Gpu::create(&window, m, false)?;
+        let window = OwnedHwnd::surface(m, SurfaceKind::Picker)?;
+        let gpu = Gpu::create(&window, m, SurfaceKind::Picker)?;
         crate::render::readback::check(&gpu, m)?;
         Ok(())
     }

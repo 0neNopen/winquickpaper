@@ -76,7 +76,8 @@
   - **`wipe_left` / `wipe_right`:** Sapuan horizontal bertepi halus.
   - **`none`:** Terapkan langsung melalui `IDesktopWallpaper`.
 - **Perilaku Layer & Zero Flicker:**
-  - Jendela transisi ditempatkan di **`HWND_BOTTOM`** dengan `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` sehingga **seluruh aplikasi yang sedang terbuka dan Taskbar tetap berada di atas animasi**.
+  - `wallpaper.transition_layer` bernilai `auto` secara default, termasuk untuk konfigurasi lama. Setelah `Win + D` atau saat desktop monitor aktif kosong, animasi terlihat di atas desktop dan di bawah Taskbar serta dock yang selalu di atas. Jika ada jendela aplikasi biasa yang menutupi monitor itu, animasi berjalan di belakang aplikasi.
+  - Pilih `topmost` untuk selalu menampilkan animasi di atas aplikasi biasa, atau `behind_windows` untuk menempatkannya tepat di atas desktop. Transisi tidak mengambil fokus dan klik tetap diteruskan.
   - `IDesktopWallpaper::SetWallpaper` dipanggil tepat saat frame transisi mencapai 100% penuh (menutupi layar secara utuh), menunggu konfirmasi `WM_SETTINGCHANGE` (`SPI_SETDESKWALLPAPER`, max timeout 350 ms), lalu memudarkan (*fade-out* 120 ms) jendela transisi agar ikon desktop muncul kembali dengan mulus tanpa kedipan (*zero flicker*).
 
 ### F5 — Sistem Keyboard Shortcut & Navigasi
@@ -152,7 +153,7 @@ Untuk mencegah bentrok antara shortcut navigasi huruf (`A`/`D`/`R`) dengan menge
 1. Menjalankan `winquickpaper.exe` menampilkan ikon di System Tray tanpa membuka jendela console, dengan RAM idle ≤ 8 MB.
 2. Menekan `Alt + Shift + W` memunculkan strip carousel 7 kartu miring transparan secara halus di monitor tempat kursor berada; gambar di dalam kartu tegak lurus (tidak miring/gepeng) dan tidak ada kotak hitam/putih di sekitar sudut miring.
 3. Klik swatch warna (mis. Red / Blue / Monochrome) dan mengetik di search bar memfilter carousel secara instan dan akurat.
-4. Menekan `Enter` menjalankan animasi *circle wipe* GPU mulus di belakang jendela aplikasi & Taskbar, lalu mengganti wallpaper desktop via `IDesktopWallpaper` tanpa kedipan (*zero flicker*) pada Windows 11 26H2.
+4. Dalam mode `auto`, menekan `Enter` menampilkan *circle wipe* GPU setelah `Win + D` maupun di belakang jendela aplikasi yang terbuka. Taskbar tetap di atas animasi dan wallpaper berganti melalui `IDesktopWallpaper` tanpa kedipan pada Windows 11 26H2.
 5. Menaruh file `.webp` ke `D:\Wallpapers\_Inbox` secara otomatis memvalidasi, mengonversi ke `.jpg`/`.png` Windows-native, memindahkannya ke `D:\Wallpapers\`, mencegah duplikasi jika ditaruh ulang, dan langsung memunculkannya di carousel.
 6. Menutup overlay mengembalikan pemakaian VRAM ke ~0 dan RAM kembali ke baseline idle.
 7. Seluruh unit test lulus, `cargo clippy --all-targets -- -D warnings` bersih, dan ukuran `winquickpaper.exe` release ≤ 5 MB.

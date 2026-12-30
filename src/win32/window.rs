@@ -59,11 +59,10 @@ pub fn host() -> Result<OwnedHwnd> {
             hCursor: LoadCursorW(None, IDC_ARROW)?,
             ..Default::default()
         };
-        ensure!(
-            RegisterClassW(&wc) != 0,
-            "RegisterClassW: {}",
-            windows::core::Error::from_thread()
-        );
+        // Concurrent graphics tests create independent hosts using this process-local class.
+        if RegisterClassW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
+            return Err(windows::core::Error::from_thread().into());
+        }
         // Hidden top-level windows receive shell broadcasts, including wallpaper confirmation.
         Ok(OwnedHwnd(CreateWindowExW(
             WS_EX_TOOLWINDOW,
@@ -159,14 +158,24 @@ pub fn run(mut event: impl FnMut(MSG) -> Pump) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SurfaceKind {
+    Picker,
+    Transition(Placement),
+}
+
 impl OwnedHwnd {
-    pub fn surface(m: Monitor, behind: bool) -> Result<Self> {
+    pub fn surface(m: Monitor, kind: SurfaceKind) -> Result<Self> {
         let ex = WS_EX_NOREDIRECTIONBITMAP
             | WS_EX_TOOLWINDOW
-            | if behind {
-                WS_EX_TRANSPARENT | WS_EX_NOACTIVATE
-            } else {
-                WS_EX_TOPMOST
+            | match kind {
+                SurfaceKind::Picker => WS_EX_TOPMOST,
+                SurfaceKind::Transition(Placement::TopmostBelowShell) => {
+                    WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST
+                }
+                SurfaceKind::Transition(Placement::AboveDesktop) => {
+                    WS_EX_TRANSPARENT | WS_EX_NOACTIVATE
+                }
             };
         // SAFETY: this thread registered CLASS, bounds come from GetMonitorInfo, no pointer parameters.
         unsafe {
@@ -186,11 +195,13 @@ impl OwnedHwnd {
             )?))
         }
     }
-    pub fn show(&self, m: Monitor, behind: bool) -> Result<()> {
-        let (order, flags) = if behind {
-            (HWND_BOTTOM, SWP_SHOWWINDOW | SWP_NOACTIVATE)
-        } else {
-            (HWND_TOPMOST, SWP_SHOWWINDOW)
+    pub fn show(&self, m: Monitor, kind: SurfaceKind) -> Result<()> {
+        let (order, flags) = match kind {
+            SurfaceKind::Picker => (HWND_TOPMOST, SWP_SHOWWINDOW),
+            SurfaceKind::Transition(placement) => (
+                placement.insert_after(self.0),
+                SWP_SHOWWINDOW | SWP_NOACTIVATE,
+            ),
         };
         // SAFETY: the owned window is live on its creating thread. A transition never requests focus.
         unsafe {
@@ -203,7 +214,7 @@ impl OwnedHwnd {
                 m.height as i32,
                 flags,
             )?;
-            if !behind {
+            if kind == SurfaceKind::Picker {
                 let _ = SetForegroundWindow(self.0);
             }
         }

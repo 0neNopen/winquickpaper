@@ -17,7 +17,7 @@ WinQuickPaper berjalan sebagai satu proses Windows GUI tanpa konsol (`#![windows
 │     WM_APP_TRANSITION_DONE)                                                │
 │   - RegisterHotKey & System Tray (Shell_NotifyIconW)                       │
 │   - Carousel Overlay HWND (created/shown on trigger, GPU dropped on hide)  │
-│   - Transition HWND_BOTTOM (created on apply, dropped right after handoff) │
+│   - Transition DirectComposition (created on apply, dropped after handoff) │
 │   - COM IDesktopWallpaper::SetWallpaper calls                              │
 └──────────────▲───────────────────────────────────────────────┬─────────────┘
                │ PostMessageW(WM_APP_*) + mpsc::Receiver       │ mpsc::Sender
@@ -64,6 +64,7 @@ jobs = 4
   - `Win32_UI_Shell`
   - `Win32_UI_HiDpi`
   - `Win32_Graphics_Gdi`
+  - `Win32_Graphics_Dwm`
   - `Win32_Graphics_Dxgi`
   - `Win32_Graphics_Dxgi_Common`
   - `Win32_Graphics_Direct3D`
@@ -110,7 +111,9 @@ Untuk mendapatkan **per-pixel alpha transparency sejati** pada Windows 10 & Wind
 - **Transition Window:**
   - `dwStyle`: `WS_POPUP`
   - `dwExStyle`: `WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`
-  - Z-Order: `SetWindowPos(hwnd, HWND_BOTTOM, mon.left, mon.top, mon.width, mon.height, SWP_NOACTIVATE | SWP_SHOWWINDOW)`
+  - Setelah picker ditutup dan frame siap, `wallpaper.transition_layer = "auto"` memeriksa urutan jendela dari atas sampai desktop. Hanya jendela aplikasi lain yang terlihat, tidak diminimalkan, tidak *cloaked*, bukan *topmost* atau *tool window*, dan beririsan dengan monitor target yang dihitung.
+  - Jika desktop tampil (termasuk setelah `Win + D`) atau mode `topmost` dipilih, tambahkan `WS_EX_TOPMOST` dan sisipkan transisi setelah jendela *topmost* terakhir. Taskbar dan dock *topmost* tetap di atasnya.
+  - Jika aplikasi menutupi desktop atau mode `behind_windows` dipilih, sisipkan transisi tepat di atas desktop dalam kelompok non-topmost. Gunakan `HWND_TOP` bila desktop memimpin kelompok itu, dan `HWND_BOTTOM` hanya bila shell tidak ditemukan. Kedua jalur memakai `SWP_NOACTIVATE | SWP_SHOWWINDOW`.
 
 ### Urutan Inisialisasi GPU (Terverifikasi `windows-rs` 0.61+)
 1. **D3D11 Device:** `D3D11CreateDevice` dengan `D3D_DRIVER_TYPE_HARDWARE` dan flag `D3D11_CREATE_DEVICE_BGRA_SUPPORT` (fallback ke `D3D_DRIVER_TYPE_WARP` jika hardware gagal).
@@ -223,7 +226,7 @@ Misal ukuran fisik monitor adalah `(W, H)` dengan `dpi_scale = dpi / 96.0`:
 
 ---
 
-## 6. Zero-Flicker `HWND_BOTTOM` Circle Wipe Transition (`src/render/transition.rs` + `src/wallpaper.rs`)
+## 6. Zero-Flicker Circle Wipe Transition (`src/render/transition.rs` + `src/wallpaper.rs`)
 
 ### State Machine Transisi
 ```text
@@ -237,7 +240,7 @@ Preparing
   - If B is .webp/.bmp (non-native safe), write cached .png to %LOCALAPPDATA%\WinQuickPaper\applied\
   ▼
 Animating (duration default 520 ms, VSync 60–144 FPS)
-  - Create/Show HWND_BOTTOM DirectComposition window covering monitor M
+  - Resolve transition_layer, then show the DirectComposition window on monitor M
     (WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
   - Each frame:
       t = (elapsed / duration).clamp(0.0, 1.0)
@@ -365,6 +368,7 @@ show_counter = true
 [wallpaper]
 position = "fill"             # "fill" | "fit" | "stretch" | "center" | "span"
 transition = "circle_wipe"    # "circle_wipe" | "fade" | "wipe_left" | "wipe_right" | "none"
+transition_layer = "auto"     # "auto" | "topmost" | "behind_windows"
 transition_ms = 520
 transition_origin = "cursor"  # "cursor" | "center" | "random"
 feather_px = 48.0

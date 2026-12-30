@@ -32,7 +32,7 @@ pub struct Picker {
 impl Picker {
     pub fn open(entries: &[WallpaperEntry], last: Option<&Path>, ui: &Ui) -> Result<Self> {
         let monitor = win32::active_monitor()?;
-        let surface = Surface::new(monitor, false)?;
+        let surface = Surface::new(monitor, window::SurfaceKind::Picker)?;
         Ok(Self {
             browser: Browser::new(entries, last, ui.wrap_around),
             cache: Cache::default(),

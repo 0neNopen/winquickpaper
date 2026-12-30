@@ -44,6 +44,7 @@ section!(Ui {
 section!(Wallpaper {
     position: WallpaperPosition = WallpaperPosition::Fill,
     transition: TransitionKind = TransitionKind::CircleWipe,
+    transition_layer: TransitionLayer = TransitionLayer::Auto,
     transition_ms: u32 = 520,
     transition_origin: Origin = Origin::Cursor,
     feather_px: f32 = 48.
@@ -94,7 +95,13 @@ impl Config {
         Self::parse(&fs::read_to_string(path)?)
     }
     pub fn save(&self, root: &Path) -> Result<()> {
-        let note="# Restart after editing. Cards: 5, 7, 9. Skew: 10–22 degrees.\n# Inbox: auto/jpg/png, flat/aspect_ratio. Only use a dedicated _Inbox.\n# Position: fill/fit/stretch/center/span. Origin: cursor/center/random.\n# Transition: circle_wipe/fade/wipe_left/wipe_right/none.\n";
+        let note = concat!(
+            "# Restart after editing. Cards: 5, 7, 9. Skew: 10–22 degrees.\n",
+            "# Inbox: auto/jpg/png, flat/aspect_ratio. Only use a dedicated _Inbox.\n",
+            "# Position: fill/fit/stretch/center/span. Origin: cursor/center/random.\n",
+            "# Transition: circle_wipe/fade/wipe_left/wipe_right/none.\n",
+            "# Layer: auto/topmost/behind_windows.\n",
+        );
         atomic(
             &root.join("config.toml"),
             format!("{note}{}", toml::to_string_pretty(self)?).as_bytes(),
@@ -166,6 +173,30 @@ pub fn keybind(s: &str) -> Result<(HOT_KEY_MODIFIERS, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn transition_layers() -> Result<()> {
+        for (name, layer) in [
+            ("auto", TransitionLayer::Auto),
+            ("topmost", TransitionLayer::Topmost),
+            ("behind_windows", TransitionLayer::BehindWindows),
+        ] {
+            let config = Config::parse(&format!("[wallpaper]\ntransition_layer = \"{name}\""))?;
+            assert_eq!(config.wallpaper.transition_layer, layer);
+            let serialized = toml::to_string(&config)?;
+            assert!(serialized.contains(&format!("transition_layer = \"{name}\"")));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_wallpaper_defaults_to_auto() -> Result<()> {
+        let old = Config::parse("[wallpaper]\ntransition = 'fade'\ntransition_ms = 700")?;
+        assert_eq!(old.wallpaper.transition_layer, TransitionLayer::Auto);
+        assert_eq!(old.wallpaper.transition, TransitionKind::Fade);
+        assert_eq!(old.wallpaper.transition_ms, 700);
+        Ok(())
+    }
+
     #[test]
     fn keys() {
         assert_eq!(

@@ -62,6 +62,14 @@ macro_rules! choices {
     }
 }
 choices!(TransitionKind, CircleWipe, Fade, WipeLeft, WipeRight, None);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransitionLayer {
+    #[default]
+    Auto,
+    Topmost,
+    BehindWindows,
+}
 choices!(WallpaperPosition, Fill, Fit, Stretch, Center, Span);
 choices!(OrganizeMode, Flat, AspectRatio);
 choices!(TargetFormat, Auto, Jpg, Png);

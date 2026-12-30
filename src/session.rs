@@ -12,7 +12,7 @@ use crate::{
     },
 };
 use crate::{
-    model::TransitionKind,
+    model::{TransitionKind, TransitionLayer},
     render::{
         fit::View,
         transition::{Step, Transition},
@@ -146,7 +146,11 @@ impl Session {
             return Ok(());
         };
         if let Some(frame) = prepared.frame {
-            match Transition::new(frame, pending.monitor, &c.wallpaper) {
+            // The picker has been destroyed and the desktop may have changed during decoding.
+            let layer = c.wallpaper.transition_layer;
+            let desktop = layer == TransitionLayer::Auto && win32::desktop_showing(pending.monitor);
+            let placement = win32::Placement::resolve(layer, desktop);
+            match Transition::new(frame, pending.monitor, &c.wallpaper, placement) {
                 Ok(transition) => {
                     self.staged = Some((pending, prepared.file));
                     self.transition = Some(transition);

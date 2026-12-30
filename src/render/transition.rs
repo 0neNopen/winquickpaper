@@ -6,7 +6,7 @@ use crate::{
     config::Wallpaper,
     model::{Origin, TransitionKind},
     spring::ease_out_cubic,
-    win32::{window, Monitor},
+    win32::{window, Monitor, Placement},
 };
 use anyhow::Result;
 use std::{
@@ -41,8 +41,8 @@ pub struct Transition {
     surface: Surface,
 }
 impl Transition {
-    pub fn new(frame: Frame, m: Monitor, config: &Wallpaper) -> Result<Self> {
-        let surface = Surface::new(m, true)?;
+    pub fn new(frame: Frame, m: Monitor, config: &Wallpaper, placement: Placement) -> Result<Self> {
+        let surface = Surface::new(m, window::SurfaceKind::Transition(placement))?;
         let (w, h) = (m.width as f32, m.height as f32);
         let origin = match config.transition_origin {
             Origin::Cursor => m.cursor,

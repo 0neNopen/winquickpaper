@@ -6,10 +6,7 @@ use crate::{
 };
 use anyhow::{ensure, Result};
 use image::{Rgb, RgbImage, Rgba, RgbaImage};
-use windows::{
-    core::Interface,
-    Win32::Graphics::Direct2D::{Common::*, *},
-};
+use windows::{core::Interface, Win32::Graphics::Direct2D::*};
 
 pub(super) fn check(g: &Gpu, m: Monitor) -> Result<()> {
     let mut cache = carousel::Cache::default();
@@ -41,20 +38,10 @@ pub(super) fn check(g: &Gpu, m: Monitor) -> Result<()> {
         selection.push(i as usize);
     }
     let cards = carousel::layout(m, &Default::default(), &selection, 3.);
-    // SAFETY: a single test frame on this thread's newly created surface, no nested draw pass.
-    unsafe {
-        g.dc.BeginDraw();
-        g.dc.Clear(Some(&D2D1_COLOR_F::default()));
-    }
-    let mut pill = Pill::new(m, true);
-    let result = cache
-        .draw(g, &cards, &entries, m.scale)
-        .and_then(|()| pill.draw(g, &FilterState::default(), false, false, 7, 7));
-    // SAFETY: balance the frame above before copying the target's pixels.
-    unsafe {
-        g.dc.EndDraw(None, None)?;
-    }
-    result?;
+    g.render(|gpu| {
+        cache.draw(gpu, &cards, &entries, m.scale)?;
+        Pill::new(m, true).draw(gpu, &FilterState::default(), false, false, 7, 7)
+    })?;
     let image = read(g)?;
     if let Some(path) = std::env::var_os("WQP_TEST_FRAME") {
         image.save(path)?;
@@ -69,6 +56,39 @@ pub(super) fn check(g: &Gpu, m: Monitor) -> Result<()> {
     assert!(a.is_some_and(|y| y > 330 && y < 420));
     assert_eq!(a, b);
     Ok(())
+}
+
+#[test]
+fn circle_wipe_after_initial_present() -> Result<()> {
+    use crate::{
+        config::Wallpaper,
+        win32::{self, files::Apartment, window, OwnedHwnd, Placement},
+    };
+    use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
+
+    let _com = Apartment::enter(COINIT_APARTMENTTHREADED)?;
+    let _host = window::host()?;
+    let mut m = win32::active_monitor()?;
+    m.width = 320;
+    m.height = 200;
+    let kind = window::SurfaceKind::Transition(Placement::TopmostBelowShell);
+    let window = OwnedHwnd::surface(m, kind)?;
+    let gpu = Gpu::create(&window, m, kind)?;
+    let pixels = vec![255; (m.width * m.height * 4) as usize];
+    let bitmap = gpu.bitmap(m.width, m.height, &pixels)?;
+    let c = Wallpaper::default();
+    let paint = |t| gpu.render(|g| super::transition::paint(g, &bitmap, &c, (160., 100.), t, 1.));
+
+    paint(0.)?;
+    assert_eq!(read(&gpu)?.get_pixel(160, 100)[3], 0);
+    gpu.present(0)?;
+
+    paint(0.45)?;
+    let image = read(&gpu)?;
+    assert_eq!(image.get_pixel(160, 100)[3], 255);
+    assert_eq!(image.get_pixel(0, 0)[3], 0);
+    assert!((1..255).contains(&image.get_pixel(240, 100)[3]));
+    gpu.present(1)
 }
 
 fn read(g: &Gpu) -> Result<RgbaImage> {

@@ -139,3 +139,19 @@ Independent line-by-line review of all source modules, GPU readback output, and 
 - `cargo clippy --all-targets -- -D warnings`: **PASS (0 warnings)**
 - `cargo build --release`: **PASS** (`target/release/winquickpaper.exe` = **3,565,056 bytes / 3.40 MiB**, SHA-256 `4EDEFD40A2BB0F1D1C0F6A19DA5DEDE41CAFA0148B8F9E62E495E0EA052E6162`)
 
+## `fix/transition-win-d-zorder` Update
+
+On Windows 11 build 26300, `wallpaper.transition_layer` now defaults to `auto` for new and existing configs. After picker dismissal and decode, the transition goes below existing topmost windows when the desktop is showing, or just above the desktop when an ordinary application covers the monitor. Both placements are selectable explicitly. If the desktop leads the non-topmost band, `HWND_TOP` keeps the normal popup above it. `HWND_BOTTOM` is the fallback when no desktop is found. Shell inspection is read-only. COM handoff, cancellation and resource ownership are unchanged.
+
+| Gate | Measured result |
+| --- | --- |
+| `cargo fmt --check` | Exit 0 |
+| `cargo test` | 30 passed, 0 failed, 0 ignored, 0 measured, 0 filtered out in 2.68 s |
+| `cargo clippy --all-targets -- -D warnings` | Exit 0, no warnings, 0.61 s |
+| `cargo build --release` | Exit 0, 3m 13s with four jobs. `target\release\winquickpaper.exe` is **3,570,688 bytes**. DUMPBIN confirmed the new import from the Windows system library `dwmapi.dll`. |
+
+**SHA-256** `8C9F8CEEAE9F3F54AB37BB03783C8BDFD99E61CF0303AACE5EA48108F1EB1672`
+
+Automated tests covered legacy config, all six placement decisions, a controlled raised-desktop scan and both real HWND placements relative to Explorer and existing topmost windows. The two-frame Direct2D test presented the empty frame with sync 0, then at t = 0.45 verified center alpha 255, corner 0 and a partially transparent edge before presenting with sync 1.
+
+The tray instance was closed for the hotkey tests and restarted with the rebuilt executable. Its existing config omitted the new setting and stayed byte-identical. Working set after the app's idle trim was 262,144 bytes at 3 s and 266,240 bytes at 8 s, with no increase in CPU time. Live Win+D appearance, wallpaper handoff and post-transition GPU memory still need interactive verification. No user wallpaper was changed.
